@@ -1,0 +1,56 @@
+workflows:
+  ios-unsigned:
+    name: Build unsigned IPA for ChuDaDiCounter
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Extract project archive
+        script: |
+          set -eo pipefail
+          cd "$CM_BUILD_DIR"
+          rm -rf src
+          mkdir -p src
+          unzip -q ChuDaDiCounter-iOS-v0.1.zip -d src
+          test -f src/ChuDaDiCounter-iOS-v0.1/project.yml
+      - name: Run ChuDaDiCore unit tests
+        script: |
+          set -eo pipefail
+          cd "$CM_BUILD_DIR/src/ChuDaDiCounter-iOS-v0.1"
+          swift test --package-path Packages/ChuDaDiCore
+      - name: Install XcodeGen
+        script: |
+          set -eo pipefail
+          brew install xcodegen
+      - name: Generate Xcode project and build (unsigned)
+        script: |
+          set -eo pipefail
+          cd "$CM_BUILD_DIR/src/ChuDaDiCounter-iOS-v0.1"
+          xcodegen generate
+          xcodebuild \
+            -project ChuDaDiCounter.xcodeproj \
+            -scheme ChuDaDiCounter \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            APP_BUNDLE_IDENTIFIER="com.example.chudadicounter" \
+            BROADCAST_EXTENSION_BUNDLE_ID="com.example.chudadicounter.BroadcastUpload" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Package unsigned IPA
+        script: |
+          set -eo pipefail
+          cd "$CM_BUILD_DIR/src/ChuDaDiCounter-iOS-v0.1"
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/ChuDaDiCounter.app"
+          APPEX_PATH="${APP_PATH}/PlugIns/BroadcastUploadExtension.appex"
+          test -d "${APP_PATH}"
+          test -d "${APPEX_PATH}"
+          mkdir -p dist build/ipa/Payload
+          cp -R "${APP_PATH}" build/ipa/Payload/ChuDaDiCounter.app
+          (cd build/ipa && zip -qr "../../dist/ChuDaDiCounter.ipa" Payload)
+          ls -lh dist/ChuDaDiCounter.ipa
+    artifacts:
+      - src/ChuDaDiCounter-iOS-v0.1/dist/ChuDaDiCounter.ipa
